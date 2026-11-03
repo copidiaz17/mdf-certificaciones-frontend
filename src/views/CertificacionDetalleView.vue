@@ -121,15 +121,15 @@
               </td>
             </tr>
             <tr v-if="certificado.iva">
-              <td>– IVA 21%</td>
-              <td class="num negativo">
-                {{ formatMoney(-certificado.iva) }}
+              <td>+ IVA 21%</td>
+              <td class="num positivo">
+                {{ formatMoney(certificado.iva) }}
               </td>
             </tr>
             <tr v-if="certificado.ingresos_brutos">
-              <td>– Ingresos brutos 2,5%</td>
-              <td class="num negativo">
-                {{ formatMoney(-certificado.ingresos_brutos) }}
+              <td>+ Ingresos brutos 2,5%</td>
+              <td class="num positivo">
+                {{ formatMoney(certificado.ingresos_brutos) }}
               </td>
             </tr>
           </template>
@@ -354,8 +354,8 @@ export default {
       } else if (this.esArquitectura) {
         if (c.gastos_generales) finRows.push(["+ Gastos generales", "+ $ " + this.formatMoney(c.gastos_generales)]);
         if (c.beneficios)       finRows.push(["+ Beneficios", "+ $ " + this.formatMoney(c.beneficios)]);
-        if (c.iva)              finRows.push(["- IVA 21%", "- $ " + this.formatMoney(c.iva)]);
-        if (c.ingresos_brutos)  finRows.push(["- Ingresos brutos 2,5%", "- $ " + this.formatMoney(c.ingresos_brutos)]);
+        if (c.iva)              finRows.push(["+ IVA 21%", "+ $ " + this.formatMoney(c.iva)]);
+        if (c.ingresos_brutos)  finRows.push(["+ Ingresos brutos 2,5%", "+ $ " + this.formatMoney(c.ingresos_brutos)]);
       }
       finRows.push(["TOTAL NETO DEL CERTIFICADO", "$ " + this.formatMoney(c.total_neto)]);
       const lastIdx = finRows.length - 1;

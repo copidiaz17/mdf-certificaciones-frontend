@@ -162,14 +162,14 @@
 
           <tr>
             <td colspan="7" class="text-right">IVA 21% (sobre subtotal 2)</td>
-            <td>- {{ mostrar(totales.iva) }}</td>
+            <td>+ {{ mostrar(totales.iva) }}</td>
           </tr>
 
           <tr>
             <td colspan="7" class="text-right">
               Ingresos brutos 2,5% (sobre subtotal 2)
             </td>
-            <td>- {{ mostrar(totales.ingresosBrutos) }}</td>
+            <td>+ {{ mostrar(totales.ingresosBrutos) }}</td>
           </tr>
 
           <tr class="row-total-final">
@@ -360,7 +360,8 @@ export default {
         const iva = subtotal2 * 0.21; // 21%
         const ingresosBrutos = subtotal2 * 0.025; // 2.5%
 
-        const totalNeto = subtotal2 - iva - ingresosBrutos;
+        // Los impuestos suman, como en el pliego: el servidor hace la misma cuenta.
+        const totalNeto = subtotal2 + iva + ingresosBrutos;
 
         Object.assign(t, {
           gastosGenerales,
