@@ -4,7 +4,7 @@
 // sistema, con botones, colores oscuros y la tabla cortada. Este es el
 // documento que se le entrega al contratista y se firma: logo, número de
 // certificado, período, cada ítem con lo anterior, lo de este período y lo
-// acumulado, los descuentos y el total a pagar.
+// acumulado, los descuentos, el total a pagar y cómo se pagó.
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { EMPRESA } from "../config/empresa.js";
@@ -36,6 +36,9 @@ const fmtFecha = (f) => {
  * @param d.totales     { contrato, anterior, actual, acumulado, avance }
  * @param d.descuentos  [{ etiqueta, importe }]
  * @param d.aPagar
+ * @param d.pagos       [{ fecha, detalle, importe }] los pagos del certificado, con sus datos en texto
+ * @param d.pagado      lo pagado; `d.faltaPagar`, lo que falta
+ * @param d.anticipoSinDescontar  anticipos del subcontratista que todavía no se descontaron
  * @param d.omitidos    cuántos ítems sin nada certificado no se muestran
  * @param d.borrador    true si todavía no se emitió
  */
@@ -187,18 +190,66 @@ export async function descargarPdfCertificado(d) {
   doc.text("AVANCE ACUMULADO DE LO ACORDADO", M, y + 4);
   doc.setFont("helvetica", "bold").setFontSize(16).setTextColor(...color);
   doc.text(fmtPct(t.avance), M, y + 12);
+  // Hasta dónde llega lo de la izquierda: sin observaciones no se reserva su
+  // lugar (con la sección del pago, las firmas pasaban solas a otra hoja).
+  let finIzquierda = y + 14;
   if (d.cert.observaciones) {
     doc.setFont("helvetica", "bold").setFontSize(8).setTextColor(110);
     doc.text("OBSERVACIONES", M, y + 20);
     doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(40);
-    doc.text(doc.splitTextToSize(plano(d.cert.observaciones), W - 3 * M - anchoResumen), M, y + 25);
+    const renglones = doc.splitTextToSize(plano(d.cert.observaciones), W - 3 * M - anchoResumen);
+    doc.text(renglones, M, y + 25);
+    finIzquierda = y + 25 + renglones.length * 4;
+  }
+
+  // ── Pago ───────────────────────────────────────────────────────────────
+  // Cómo se le pagó, con los datos de cada pago. Antes el certificado
+  // terminaba en el total a pagar y del pago no quedaba nada.
+  let debajo = Math.max(yResumenFin, finIzquierda);
+  const pagos = d.pagos || [];
+  if (!d.borrador) {
+    let yPago = debajo + 6;
+    if (yPago + 22 > H - 20) { doc.addPage(); yPago = 20; }
+    doc.setFont("helvetica", "bold").setFontSize(8).setTextColor(110);
+    doc.text("PAGO", M, yPago);
+    if (pagos.length) {
+      autoTable(doc, {
+        startY: yPago + 2,
+        margin: { left: M, right: M },
+        theme: "grid",
+        head: [["Fecha", "Forma y datos del pago", "Importe"]],
+        body: pagos.map((p) => [fmtFecha(p.fecha), plano(p.detalle), fmtMonto(p.importe)]),
+        foot: [
+          [{ content: "PAGADO", colSpan: 2, styles: { halign: "right" } }, fmtMonto(d.pagado)],
+          ...(d.faltaPagar > 0.005 ? [[{ content: "FALTA PAGAR", colSpan: 2, styles: { halign: "right" } }, fmtMonto(d.faltaPagar)]] : []),
+        ],
+        styles: { fontSize: 8, cellPadding: 1.3, lineColor: [210, 210, 210], lineWidth: 0.1, textColor: 30 },
+        headStyles: { fillColor: color, textColor: 255, fontStyle: "bold" },
+        footStyles: { fillColor: [245, 245, 245], textColor: 20, fontStyle: "bold", halign: "right" },
+        columnStyles: { 0: { cellWidth: 24 }, 2: { cellWidth: 38, halign: "right" } },
+      });
+      debajo = doc.lastAutoTable.finalY;
+    } else {
+      doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(60);
+      doc.text("Pendiente: todavía no se registró ningún pago de este certificado.", M, yPago + 5);
+      debajo = yPago + 6;
+    }
+  }
+  // Un anticipo que no se descontó se dice en el papel también.
+  if (d.anticipoSinDescontar > 0.005) {
+    const yAviso = debajo + 5;
+    doc.setFont("helvetica", "bold").setFontSize(9).setTextColor(180, 83, 9);
+    doc.text(
+      plano(`Atención: el subcontratista tiene ${fmtMonto(d.anticipoSinDescontar)} de anticipo sin descontar.`),
+      M, yAviso
+    );
+    debajo = yAviso + 2;
   }
 
   // ── Firmas ─────────────────────────────────────────────────────────────
   // Las firmas van debajo del resumen, pero nunca encima del pie de página:
   // si no entran, se acercan un poco; si ni así, pasan a otra hoja.
   const tope = H - 22;
-  const debajo = Math.max(yResumenFin, y + 30);
   let yFirma = Math.min(debajo + 18, tope);
   if (yFirma < debajo + 10) { doc.addPage(); yFirma = 40; }
   doc.setDrawColor(120).setLineWidth(0.3);

@@ -210,6 +210,21 @@ calcados de la planilla de Excel de Carlos Loza.
   de los siguientes, que ya se pagaron). Al corregir/anular, los ítems nuevos que ese certificado
   creó lo acompañan.
 - **Descuentos**: líneas libres (adelanto de dinero, herramientas, otro) con el importe convenido.
+- **Pagos y anticipos** (`subcontrato_pagos`, `models/SubcontratoPago.js`; pedido de José, 07/12/2026).
+  Antes el certificado terminaba en "Total a pagar" y del pago no quedaba nada. Cada pago lleva su
+  **forma** (transferencia, cheque, echeq, efectivo u otra) y sus **datos**: número (de cheque, de
+  operación o de recibo), banco, vencimiento del cheque, cuenta del subcontratista y quién lo recibió.
+  - Con `certificado_id` paga ese certificado: entre todos sus pagos **no pasan su total a pagar**
+    (lo de más se carga como anticipo). Un certificado con pagos no se elimina, ni se corrige para
+    que valga menos de lo pagado; un subcontrato con pagos o anticipos no se borra.
+  - Sin certificado es un **anticipo** (`tipo: anticipo`): se descuenta después con un descuento de
+    tipo `adelanto`. Lo que falta descontar (anticipos − adelantos de los certificados vigentes,
+    `anticiposDe`) se **avisa**: en el subcontrato, en la lista de la obra, en la planilla del
+    certificado (con un botón que lo agrega como descuento, sin pasar lo que ese certificado
+    todavía no pagó) y en el PDF.
+  - El tile "Neto pagado" (certificado − descuentos) pasó a llamarse **Neto a pagar**: lo
+    **pagado** sale de los pagos registrados. El PDF del certificado trae la sección **Pago**.
+  - No cruza a Costos: allá los pagos siguen siendo los gastos de subcontratista.
 - Estadísticas: `original` / `de_mas` / `nuevo` / `contrato` (acordado a la fecha) / `pendiente` /
   `avance` / `certificado` / `descuentos` / `neto_pagado`.
 - Los tres errores de la planilla de Excel que el sistema evita: el % que ponderaba un **rango fijo
@@ -256,7 +271,8 @@ Roles normalizados en `middlewares/authorization.js`: `admin`/`administrador`,
 | `CertificacionDetalleView` (658) / `AddCertificacionView` (657) / `EditCertificacionView` | Certificados |
 | `AddPlanificacionView` (548) | Plan original (solo versión 0) |
 | `CargarPliegoView` (502) | Pliego, importación |
-| `SubcontratoCertificadoView` (442) | Planilla del certificado del sub |
+| `SubcontratoCertificadoView` | Planilla del certificado del sub, con el aviso de anticipo y su sección **Pago** |
+| `components/PagoSubForm.vue` | Formulario de un pago o un anticipo: los datos que pide dependen de la forma |
 | `SubcontratoFormView` / `SubcontratoDetalleView` / `SubcontratosObraView` | OC, estadísticas, lista |
 | `ExcedentesObraView` (279) | Excedentes y su conversión a ítem |
 | `PliegoCompletoView`, `CrearObraView`, `GestionarCatalogoView`, `CrearUsuarioView`, `DashboardView`, `LoginView` | Resto |

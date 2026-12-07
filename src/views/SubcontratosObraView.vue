@@ -54,7 +54,9 @@
           <div><dt>Acordado</dt><dd>{{ monto(s.totales.contrato) }}</dd></div>
           <div><dt>Certificado</dt><dd>{{ monto(s.totales.certificado) }}</dd></div>
           <div><dt>Pendiente</dt><dd>{{ monto(s.totales.pendiente) }}</dd></div>
-          <div><dt>Neto pagado</dt><dd>{{ monto(s.totales.neto_pagado) }}</dd></div>
+          <div><dt>Pagado</dt><dd>{{ monto(s.totales.pagado) }}</dd></div>
+          <div v-if="s.totales.falta_pagar > 0.005" class="exced"><dt>Falta pagar</dt><dd>{{ monto(s.totales.falta_pagar) }}</dd></div>
+          <div v-if="s.totales.anticipos_sin_descontar > 0.005" class="exced"><dt>Anticipo sin descontar</dt><dd>{{ monto(s.totales.anticipos_sin_descontar) }}</dd></div>
           <div v-if="s.totales.de_mas > 0" class="exced"><dt>Adic. mayor cantidad</dt><dd>{{ monto(s.totales.de_mas) }}</dd></div>
           <div v-if="s.totales.nuevo > 0" class="exced"><dt>Adic. ítem nuevo</dt><dd>{{ monto(s.totales.nuevo) }}</dd></div>
         </dl>

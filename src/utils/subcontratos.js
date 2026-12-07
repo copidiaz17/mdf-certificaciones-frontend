@@ -81,3 +81,24 @@ export function precioAl(precios, fecha, excluir = null) {
 
 export const ESTADOS ={ vigente: "Vigente", finalizado: "Finalizado", anulado: "Anulado" };
 export const TIPOS_DESCUENTO = { adelanto: "Adelanto de dinero", herramientas: "Herramientas", otro: "Otro" };
+
+export const FORMAS_PAGO = { transferencia: "Transferencia", cheque: "Cheque", echeq: "Echeq", efectivo: "Efectivo", otro: "Otra" };
+export const esCheque = (forma) => forma === "cheque" || forma === "echeq";
+
+/**
+ * Los datos de un pago en una línea, como se leen en la pantalla y en el PDF:
+ * "Cheque N° 123 · Banco Nación · vence 10/01/2027 · retiró Carlos Loza".
+ */
+export function detallePago(p) {
+  const partes = [];
+  const forma = FORMAS_PAGO[p.forma] || p.forma;
+  if (esCheque(p.forma)) partes.push(p.numero ? `${forma} N° ${p.numero}` : forma);
+  else if (p.forma === "transferencia") partes.push(p.numero ? `${forma} (operación ${p.numero})` : forma);
+  else partes.push(p.numero ? `${forma} N° ${p.numero}` : forma);
+  if (p.banco) partes.push(p.forma === "transferencia" ? `desde ${p.banco}` : p.banco);
+  if (esCheque(p.forma) && p.vencimiento) partes.push(`vence ${fecha(p.vencimiento)}`);
+  if (p.cuenta_destino) partes.push(`a la cuenta ${p.cuenta_destino}`);
+  if (p.recibio) partes.push(`${p.forma === "efectivo" ? "recibió" : "retiró"} ${p.recibio}`);
+  if (p.observaciones) partes.push(p.observaciones);
+  return partes.join(" · ");
+}

@@ -27,6 +27,13 @@
         </div>
       </header>
 
+      <!-- Un anticipo sin descontar: se descuenta en un certificado, como adelanto. -->
+      <p v-if="t.anticipos_sin_descontar > 0.005" class="sc-aviso">
+        <strong>Tiene {{ monto(t.anticipos_sin_descontar) }} de anticipo sin descontar</strong>
+        (de {{ monto(t.anticipos) }} que se le dieron). Descontalo como «Adelanto de dinero» en el próximo certificado:
+        la planilla lo propone.
+      </p>
+
       <!-- Estadísticas: sin plan de trabajo, el avance se mide contra lo acordado -->
       <section class="sc-tiles">
         <div class="sc-tile">
@@ -58,10 +65,22 @@
           <span class="sc-tile-valor">{{ monto(t.nuevo) }}</span>
           <span class="sc-tile-sub">{{ t.renglones_nuevos }} rubro(s) que no estaban</span>
         </div>
+        <!-- "Neto pagado" era lo certificado menos los descuentos, no lo que
+             se pagó: ahora lo pagado sale de los pagos registrados. -->
         <div class="sc-tile">
-          <span class="sc-tile-label">Neto pagado</span>
+          <span class="sc-tile-label">Neto a pagar</span>
           <span class="sc-tile-valor">{{ monto(t.neto_pagado) }}</span>
           <span class="sc-tile-sub">{{ monto(t.descuentos) }} en descuentos</span>
+        </div>
+        <div class="sc-tile" :class="{ 'sc-tile-alerta': t.falta_pagar > 0.005 }">
+          <span class="sc-tile-label">Pagado</span>
+          <span class="sc-tile-valor">{{ monto(t.pagado) }}</span>
+          <span class="sc-tile-sub">{{ t.falta_pagar > 0.005 ? `falta pagar ${monto(t.falta_pagar)}` : "sin nada pendiente" }}</span>
+        </div>
+        <div v-if="t.anticipos > 0" class="sc-tile" :class="{ 'sc-tile-alerta': t.anticipos_sin_descontar > 0.005 }">
+          <span class="sc-tile-label">Anticipos</span>
+          <span class="sc-tile-valor">{{ monto(t.anticipos) }}</span>
+          <span class="sc-tile-sub">{{ t.anticipos_sin_descontar > 0.005 ? `${monto(t.anticipos_sin_descontar)} sin descontar` : "descontados" }}</span>
         </div>
       </section>
 
@@ -151,7 +170,7 @@
         <div v-else class="sc-tabla-wrap">
           <table class="sc-tabla">
             <thead>
-              <tr><th>N°</th><th>Período</th><th class="num">Certificado</th><th class="num">Descuentos</th><th class="num">A pagar</th><th class="num">Avance acum.</th><th></th></tr>
+              <tr><th>N°</th><th>Período</th><th class="num">Certificado</th><th class="num">Descuentos</th><th class="num">A pagar</th><th class="num">Pagado</th><th class="num">Avance acum.</th><th></th></tr>
             </thead>
             <tbody>
               <tr v-for="c in [...certificados].reverse()" :key="c.id" class="clickable" :class="{ 'fila-anulada': c.anulado }" @click="verCert(c)">
@@ -160,8 +179,52 @@
                 <td class="num">{{ c.anulado ? "anulado" : monto(c.importe) }}</td>
                 <td class="num">{{ c.anulado ? "" : monto(c.descuentos) }}</td>
                 <td class="num">{{ c.anulado ? "" : monto(c.a_pagar) }}</td>
+                <td class="num">
+                  <template v-if="!c.anulado">
+                    {{ monto(c.pagado) }}
+                    <span v-if="c.a_pagar > 0.005 && c.pagado < c.a_pagar - 0.005" class="sc-chip sc-chip-de_mas">falta {{ monto(c.a_pagar - c.pagado) }}</span>
+                  </template>
+                </td>
                 <td class="num">{{ c.anulado ? "" : pct(c.avance_acumulado) }}</td>
                 <td><span v-if="c.id === ultimoId" class="sc-chip sc-chip-vigente">último</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Todo lo que se le pagó: los pagos de cada certificado y los anticipos. -->
+      <section class="sc-panel">
+        <h3 class="sc-panel-titulo">
+          Pagos y anticipos
+          <button v-if="puedePagar && !formPago" class="sc-btn sc-btn-sec sc-btn-mini" @click="abrirPago(null)">+ Anticipo</button>
+        </h3>
+        <PagoSubForm
+          v-if="formPago" :key="pagoEditando ? pagoEditando.id : 'anticipo'" class="form-pago"
+          :obra-id="obraId" :sub-id="subId" :certificado-id="pagoEditando ? pagoEditando.certificado_id : null" :pago="pagoEditando"
+          @guardado="pagoGuardado" @cancelar="cerrarPago"
+        />
+        <div v-if="!pagos.length" class="sc-vacio">
+          Sin pagos registrados. El pago de cada certificado se carga en el certificado; acá, un anticipo.
+        </div>
+        <div v-else class="sc-tabla-wrap">
+          <table class="sc-tabla">
+            <thead><tr><th>Fecha</th><th>Qué es</th><th>Forma y datos</th><th class="num">Importe</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="p in pagos" :key="p.id">
+                <td>{{ fecha(p.fecha) }}</td>
+                <td>
+                  <span v-if="p.tipo === 'anticipo'" class="sc-chip sc-chip-de_mas">anticipo</span>
+                  <span v-else>Certificado N° {{ p.certificado_numero }}</span>
+                </td>
+                <td class="desc">{{ detallePago(p) }}</td>
+                <td class="num">{{ monto(p.importe) }}</td>
+                <td class="acciones-pago">
+                  <template v-if="puedePagar">
+                    <button class="sc-btn sc-btn-sec sc-btn-mini" title="Corregir" @click="abrirPago(p)">✏️</button>
+                    <button class="sc-btn sc-btn-peligro sc-btn-mini" title="Borrar" @click="borrarPago(p)">🗑</button>
+                  </template>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -180,10 +243,12 @@ import api from "../config/axios.Config.js";
 import Chart from "chart.js/auto";
 import { useAuthStore } from "../stores/authStore";
 import { useToast } from "vue-toastification";
-import { monto, num, pct, fecha, periodo, ESTADOS, CLASES } from "../utils/subcontratos.js";
+import { monto, num, pct, fecha, periodo, detallePago, ESTADOS, CLASES } from "../utils/subcontratos.js";
+import PagoSubForm from "../components/PagoSubForm.vue";
 
 export default {
   name: "SubcontratoDetalleView",
+  components: { PagoSubForm },
   props: ["obraId", "subId"],
   setup() { return { authStore: useAuthStore(), toast: useToast() }; },
   data() {
@@ -191,10 +256,12 @@ export default {
       cargando: true, error: "", obraNombre: "",
       sub: {}, items: [], resumen: { totales: {}, items: [], curva: [] },
       certificados: [], actualizaciones: [], ultimoId: null, grafico: null, ESTADOS,
+      pagos: [], formPago: false, pagoEditando: null,
     };
   },
   computed: {
     t() { return this.resumen.totales || {}; },
+    puedePagar() { return this.authStore.canModify && this.sub.estado !== "anulado"; },
     secciones() {
       // Lo de más calculado (renglón virtual) va junto a los adicionales, no
       // debajo de su rubro: así se ve todo lo extra en un solo lugar.
@@ -209,7 +276,25 @@ export default {
   async mounted() { await this.cargar(); },
   beforeUnmount() { if (this.grafico) this.grafico.destroy(); },
   methods: {
-    monto, num, pct, fecha, periodo,
+    monto, num, pct, fecha, periodo, detallePago,
+    abrirPago(p) { this.pagoEditando = p; this.formPago = true; },
+    cerrarPago() { this.formPago = false; this.pagoEditando = null; },
+    async pagoGuardado(mensaje) {
+      this.toast.success(mensaje || "Pago guardado");
+      this.cerrarPago();
+      await this.cargar();
+    },
+    async borrarPago(p) {
+      const que = p.tipo === "anticipo" ? "el anticipo" : `el pago del certificado N° ${p.certificado_numero}`;
+      if (!window.confirm(`¿Borrar ${que} del ${fecha(p.fecha)} por ${monto(p.importe)}?\n\n${detallePago(p)}`)) return;
+      try {
+        const { data } = await api.delete(`/obras/${this.obraId}/subcontratos/${this.subId}/pagos/${p.id}`);
+        this.toast.success(data.message || "Pago borrado");
+        await this.cargar();
+      } catch (e) {
+        this.toast.error(e.response?.data?.message || "No se pudo borrar el pago.");
+      }
+    },
     async cargar() {
       this.cargando = true;
       try {
@@ -221,7 +306,7 @@ export default {
         Object.assign(this, {
           sub: det.data.subcontrato, items: det.data.items, resumen: det.data.resumen,
           certificados: det.data.certificados, ultimoId: det.data.ultimo_certificado_id,
-          actualizaciones: det.data.actualizaciones || [],
+          actualizaciones: det.data.actualizaciones || [], pagos: det.data.pagos || [],
         });
       } catch (e) {
         this.error = e.response?.data?.message || "No se pudo cargar el subcontrato.";
@@ -288,5 +373,7 @@ export default {
 <style scoped>
 .grafico { height: 300px; }
 .barra-celda { display: flex; align-items: center; gap: 8px; }
+.form-pago { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid #1f2a44; }
+.acciones-pago { display: flex; gap: 6px; justify-content: flex-end; }
 .borrar { justify-content: flex-end; }
 </style>

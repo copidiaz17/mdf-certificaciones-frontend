@@ -200,6 +200,20 @@
         </table>
       </div>
 
+      <!-- Un anticipo que todavía no se descontó: si no se avisa, se paga dos veces. -->
+      <div v-if="anticipoSinDescontar > 0.005" class="sc-aviso anticipo">
+        <strong>{{ sub.subcontratista }} tiene {{ monto(anticipoSinDescontar) }} de anticipo sin descontar.</strong>
+        Se le dio<span v-for="(a, i) in anticipos.lista" :key="a.id">{{ i ? ";" : "" }} el {{ fecha(a.fecha) }} {{ monto(a.importe) }} ({{ detallePago(a) }})</span>.
+        <template v-if="editable">
+          <button v-if="sugeridoAnticipo > 0.005" class="sc-btn sc-btn-sec sc-btn-mini no-imprimir" @click="descontarAnticipo">
+            Descontar {{ monto(sugeridoAnticipo) }} en este certificado
+          </button>
+          <span v-else-if="pagado > 0.005"> Este certificado ya está pagado: descontalo en el próximo.</span>
+          <span v-else-if="!cert.id"> Cuando cargues las cantidades, se puede descontar en este certificado.</span>
+          <span v-else> Este certificado no tiene nada a pagar de dónde descontarlo.</span>
+        </template>
+      </div>
+
       <div class="pie">
         <!-- Descuentos acordados con el subcontratista -->
         <section class="sc-panel descuentos">
@@ -227,6 +241,45 @@
           </dl>
         </section>
       </div>
+
+      <!-- Cómo se le pagó: cada pago con su forma y sus datos. Antes el
+           certificado terminaba en "Total a pagar" y del pago no quedaba nada. -->
+      <section v-if="cert.id && !cert.anulado" class="sc-panel pagos">
+        <h3 class="sc-panel-titulo">
+          <span>Pago <span class="sc-chip" :class="estadoPago.clase">{{ estadoPago.texto }}</span></span>
+          <button v-if="puedePagar && !formPago && faltaPagar > 0.005" class="sc-btn sc-btn-sec sc-btn-mini no-imprimir" @click="abrirPago(null)">
+            + Registrar pago
+          </button>
+        </h3>
+        <p v-if="!pagos.length && !formPago" class="sc-muted texto-chico">Todavía no se registró ningún pago de este certificado.</p>
+        <div v-if="pagos.length" class="sc-tabla-wrap">
+          <table class="sc-tabla">
+            <thead><tr><th>Fecha</th><th>Forma y datos</th><th class="num">Importe</th><th class="no-imprimir"></th></tr></thead>
+            <tbody>
+              <tr v-for="p in pagos" :key="p.id">
+                <td>{{ fecha(p.fecha) }}</td>
+                <td class="desc">{{ detallePago(p) }}</td>
+                <td class="num">{{ monto(p.importe) }}</td>
+                <td class="no-imprimir acciones-pago">
+                  <template v-if="puedePagar">
+                    <button class="sc-btn sc-btn-sec sc-btn-mini" title="Corregir" @click="abrirPago(p)">✏️</button>
+                    <button class="sc-btn sc-btn-peligro sc-btn-mini" title="Borrar" @click="borrarPago(p)">🗑</button>
+                  </template>
+                </td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr><td colspan="2" class="num">Pagado</td><td class="num">{{ monto(pagado) }}</td><td class="no-imprimir"></td></tr>
+              <tr v-if="faltaPagar > 0.005"><td colspan="2" class="num">Falta pagar</td><td class="num">{{ monto(faltaPagar) }}</td><td class="no-imprimir"></td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <PagoSubForm
+          v-if="formPago" :key="pagoEditando ? pagoEditando.id : 'nuevo'" class="no-imprimir"
+          :obra-id="obraId" :sub-id="subId" :certificado-id="cert.id" :pago="pagoEditando" :sugerido="faltaPagar"
+          @guardado="pagoGuardado" @cancelar="cerrarPago"
+        />
+      </section>
 
       <p v-if="extras.length" class="sc-aviso">
         Este certificado registra {{ extras.length }} trabajo(s) como <strong>adicional</strong>:
@@ -257,15 +310,18 @@
 <script>
 import api from "../config/axios.Config.js";
 import { useToast } from "vue-toastification";
-import { monto, num, pct, fecha, r2, r4, desglosar, precioAl, CLASES, TIPOS_DESCUENTO } from "../utils/subcontratos.js";
+import { useAuthStore } from "../stores/authStore";
+import { monto, num, pct, fecha, r2, r4, desglosar, precioAl, detallePago, CLASES, TIPOS_DESCUENTO } from "../utils/subcontratos.js";
 import { descargarPdfCertificado } from "../utils/pdfCertificadoSub.js";
+import PagoSubForm from "../components/PagoSubForm.vue";
 
 let claveNueva = 0;
 
 export default {
   name: "SubcontratoCertificadoView",
+  components: { PagoSubForm },
   props: ["obraId", "subId", "certId"],
-  setup() { return { toast: useToast() }; },
+  setup() { return { toast: useToast(), authStore: useAuthStore() }; },
   data() {
     return {
       cargando: true, guardando: false, errorCarga: "", error: "", obraNombre: "",
@@ -277,6 +333,10 @@ export default {
       hastaOriginal: "",   // el fin del período tal como vino: su precio es el congelado
       esUltimo: true, cargadoPor: null, corregido: null,
       armandoPdf: false,
+      // Lo pagado de este certificado y los anticipos del subcontratista.
+      pagos: [], anticipos: { total: 0, descontado_otros: 0, lista: [] },
+      aPagarGuardado: 0,   // el total a pagar tal como está guardado: contra eso se paga
+      formPago: false, pagoEditando: null,
       CLASES, TIPOS_DESCUENTO,
     };
   },
@@ -313,6 +373,25 @@ export default {
       };
     },
     aPagar() { return r2(this.totales.actual - this.totalDescuentos); },
+    // Lo que queda de los anticipos: lo que descontaron los demás certificados
+    // viene del servidor, y lo de este se cuenta mientras se escribe.
+    anticipoSinDescontar() {
+      const enPantalla = this.descuentos.filter((d) => d.tipo === "adelanto").reduce((s, d) => s + Number(d.importe || 0), 0);
+      return r2(Math.max(0, this.anticipos.total - this.anticipos.descontado_otros - enPantalla));
+    },
+    // Lo que se puede descontar acá: no más de lo que este certificado todavía
+    // no pagó. Si ya se le pagó, descontarle el anticipo lo dejaría pagado de
+    // más, y el servidor no lo guarda.
+    sugeridoAnticipo() { return r2(Math.min(this.anticipoSinDescontar, Math.max(0, this.aPagar - this.pagado))); },
+    pagado() { return r2(this.pagos.reduce((s, p) => s + Number(p.importe || 0), 0)); },
+    faltaPagar() { return r2(Math.max(0, this.aPagarGuardado - this.pagado)); },
+    estadoPago() {
+      if (this.aPagarGuardado <= 0.005 && this.pagado <= 0.005) return { texto: "nada a pagar", clase: "sc-chip-anulado" };
+      if (this.pagado > 0.005 && this.faltaPagar <= 0.005) return { texto: "pagado", clase: "sc-chip-vigente" };
+      if (this.pagado > 0.005) return { texto: `falta ${monto(this.faltaPagar)}`, clase: "sc-chip-de_mas" };
+      return { texto: "sin pagar", clase: "sc-chip-anulado" };
+    },
+    puedePagar() { return this.authStore.canModify && this.sub.estado !== "anulado"; },
     // Lo que el servidor va a pedir confirmar, anticipado en pantalla.
     extras() {
       const lista = this.deMasVirtuales
@@ -343,6 +422,7 @@ export default {
       this.corregido = data.corregido || null;
       this.hastaOriginal = data.certificado.hasta;
       this.descuentos = data.descuentos.map((d) => ({ ...d }));
+      this.tomarPagos(data);
       const actual = {};
       for (const f of data.filas) if (f.actual.cantidad) actual[f.id] = f.actual.cantidad;
       this.actual = actual;
@@ -353,7 +433,43 @@ export default {
     }
   },
   methods: {
-    monto, num, pct, fecha,
+    monto, num, pct, fecha, detallePago,
+    tomarPagos(data) {
+      this.pagos = data.pagos || [];
+      this.anticipos = data.anticipos || { total: 0, descontado_otros: 0, lista: [] };
+      this.aPagarGuardado = Number(data.totales?.a_pagar || 0);
+    },
+    // Después de registrar, corregir o borrar un pago se traen de nuevo solo
+    // los pagos: lo que se esté editando de la planilla no se pierde.
+    async refrescarPagos() {
+      const { data } = await api.get(`/obras/${this.obraId}/subcontratos/${this.subId}/certificados/${this.cert.id}`);
+      this.tomarPagos(data);
+    },
+    abrirPago(p) { this.pagoEditando = p; this.formPago = true; },
+    cerrarPago() { this.formPago = false; this.pagoEditando = null; },
+    async pagoGuardado(mensaje) {
+      this.toast.success(mensaje || "Pago guardado");
+      this.cerrarPago();
+      await this.refrescarPagos();
+    },
+    async borrarPago(p) {
+      if (!window.confirm(`¿Borrar el pago del ${fecha(p.fecha)} por ${monto(p.importe)}?\n\n${detallePago(p)}`)) return;
+      try {
+        const { data } = await api.delete(`/obras/${this.obraId}/subcontratos/${this.subId}/pagos/${p.id}`);
+        this.toast.success(data.message || "Pago borrado");
+        await this.refrescarPagos();
+      } catch (e) {
+        this.toast.error(e.response?.data?.message || "No se pudo borrar el pago.");
+      }
+    },
+    descontarAnticipo() {
+      const lista = this.anticipos.lista;
+      this.descuentos.push({
+        tipo: "adelanto",
+        concepto: lista.length === 1 ? `Anticipo del ${fecha(lista[0].fecha)}` : "Anticipos",
+        importe: this.sugeridoAnticipo,
+      });
+    },
     setActual(id, texto) {
       if (texto === "") { delete this.actual[id]; return; }
       const n = Number(texto);
@@ -443,6 +559,12 @@ export default {
             .filter((x) => Number(x.importe) > 0)
             .map((x) => ({ etiqueta: TIPOS_DESCUENTO[x.tipo] + (x.concepto ? ` - ${x.concepto}` : ""), importe: x.importe })),
           aPagar: this.aPagar,
+          // Los pagos de este certificado con todos sus datos, y si quedó un
+          // anticipo sin descontar.
+          pagos: this.pagos.map((p) => ({ fecha: p.fecha, detalle: detallePago(p), importe: p.importe })),
+          pagado: this.pagado,
+          faltaPagar: r2(Math.max(0, this.aPagar - this.pagado)),
+          anticipoSinDescontar: this.anticipoSinDescontar,
           omitidos: this.filasContrato.map((f) => fila(f)).filter((x) => !conCertificacion(x)).length
             + adicionales.filter((x) => !conCertificacion(x)).length,
           borrador: !this.cert.id,
@@ -544,10 +666,17 @@ export default {
 .tabla-planilla th.grupo { text-align: center; border-left: 1px solid #334155; }
 /* Sólido y no transparente: sobre el fondo claro de MDF la columna quedaba blanca. */
 .tabla-planilla .actual { background: #121433; }
-.chico { width: 80px; font-size: 0.8rem; }
+/* Solo las casillas: como clase suelta también angostaba a 80px el "Sin
+   descuentos" y el "Avance acumulado" del resumen. */
+input.chico { width: 80px; font-size: 0.8rem; }
 .ancho { width: 100%; min-width: 220px; }
 .pie { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin-top: 16px; }
 .descuento { display: grid; grid-template-columns: 170px 1fr 140px auto; gap: 8px; margin-bottom: 8px; }
+.anticipo .sc-btn { margin-left: 6px; }
+.pagos { margin-top: 16px; }
+.pagos .sc-tabla { margin-bottom: 12px; }
+.acciones-pago { display: flex; gap: 6px; justify-content: flex-end; }
+.texto-chico { font-size: 0.84rem; margin: 0 0 10px; }
 .resumen dl { margin: 0; display: flex; flex-direction: column; gap: 10px; }
 .resumen dl div { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
 .resumen dt { color: #94a3b8; }
