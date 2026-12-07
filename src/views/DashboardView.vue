@@ -30,10 +30,17 @@
         <p class="welcome-text">¡Bienvenido!</p>
         <p class="user-name">{{ authStore.user?.nombre || authStore.user?.email }}</p>
 
-        <button @click="logout" class="btn-logout-visible" type="button" title="Cerrar sesión">
-          <span class="logout-icon" aria-hidden="true">⎋</span>
-          <span class="logout-text">Salir</span>
-        </button>
+        <div class="acciones-usuario">
+          <!-- Cada uno cambia la suya: antes no había forma desde la pantalla. -->
+          <button @click="navigate('CambiarPassword')" class="btn-logout-visible btn-password" type="button" title="Cambiar mi contraseña">
+            <span class="logout-icon" aria-hidden="true">🔑</span>
+            <span class="logout-text">Mi contraseña</span>
+          </button>
+          <button @click="logout" class="btn-logout-visible" type="button" title="Cerrar sesión">
+            <span class="logout-icon" aria-hidden="true">⎋</span>
+            <span class="logout-text">Salir</span>
+          </button>
+        </div>
       </div>
 
       <button class="hamburger" @click="toggleSidebar" type="button">☰</button>
@@ -141,3 +148,8 @@ export default {
 </script>
 
 <style src="../assets/css/Dashboard.css"></style>
+<style scoped>
+.acciones-usuario { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+/* El botón de salir se pone rojo al pasar el mouse; este no: no cierra nada. */
+.btn-password:hover { background: var(--color-accent-dim); border-color: var(--color-accent); color: var(--color-accent); }
+</style>

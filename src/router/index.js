@@ -22,6 +22,7 @@ import SubcontratoCertificadoView from "../views/SubcontratoCertificadoView.vue"
 import SubcontratoActualizacionView from "../views/SubcontratoActualizacionView.vue";
 import AddAvanceObraView from "../views/AddAvanceObraView.vue";
 import CrearUsuarioView from "../views/CrearUsuarioView.vue";
+import CambiarPasswordView from "../views/CambiarPasswordView.vue";
 import EditCertificacionView from "../views/EditCertificacionView.vue";
 
 
@@ -67,6 +68,9 @@ const routes = [
       component: CrearUsuarioView,
       meta: { requiresAuth: true },
     },
+
+      // Cada uno cambia la suya: cualquier usuario con sesión, también los de solo lectura.
+      { path: "mi-password", name: "CambiarPassword", component: CambiarPasswordView, meta: { requiresAuth: true } },
 
       {
         path: "pliego/cargar/:obraId",
